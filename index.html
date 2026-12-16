@@ -1988,7 +1988,9 @@ function normalize(d){
     updatedAt: d.updatedAt || null,
     tables,
     bank,
-    activeTable: active
+    activeTable: active,
+    // 坚果云凭据随数据走，normalize 不能丢
+    jx: (d.jx && typeof d.jx === "object") ? Object.assign({}, d.jx) : null
   };
 }
 
