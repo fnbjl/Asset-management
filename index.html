@@ -642,12 +642,12 @@ td.editing{position:relative;background:#fdeaf1;box-shadow:inset 0 0 0 2px #ef9d
 }
 #lockBtn:hover{background:#f2a7c2}
 #lockBtn:disabled{background:#f3e6ea;color:#b9a2aa;cursor:default}
-#lockPass2,#lockD1Pass{
+#lockPass2,#lockD1Pass,#lockD1First{
   width:100%;box-sizing:border-box;height:42px;border:1px solid #f2dfa9;background:#fffdf5;
   border-radius:11px;padding:0 14px;font-size:15px;color:#2c3444;font-family:inherit;
   margin-top:8px;text-align:center;
 }
-#lockPass2:focus,#lockD1Pass:focus{outline:none;border-color:#ef9dbf;background:#fff}
+#lockPass2:focus,#lockD1Pass:focus,#lockD1First:focus{outline:none;border-color:#ef9dbf;background:#fff}
 #lockErr{min-height:16px;font-size:12.5px;color:#d64545;margin-top:8px}
 .lock-links{font-size:12.5px;color:#b9a2aa;margin-top:10px}
 .lock-links a{color:#c8427e;text-decoration:none;cursor:pointer}
@@ -1081,6 +1081,8 @@ td.editing{position:relative;background:#fdeaf1;box-shadow:inset 0 0 0 2px #ef9d
            onkeydown="if(event.key==='Enter')tryUnlock()">
     <input id="lockPass2" type="password" placeholder="再输一次确认" autocomplete="new-password"
            style="display:none" onkeydown="if(event.key==='Enter')tryUnlock()">
+    <input id="lockD1First" type="password" placeholder="首次连接云端：填 D1 密码（只存本机）" autocomplete="off"
+           style="display:none">
     <input id="lockD1Pass" type="password" placeholder="输入 D1 密码验证身份" autocomplete="off"
            style="display:none" onkeydown="if(event.key==='Enter')tryUnlock()">
     <div id="lockErr"></div>
@@ -5880,12 +5882,14 @@ function setLockMode(m){
   const sub = document.getElementById("lockSub");
   const p2 = document.getElementById("lockPass2");
   const d1 = document.getElementById("lockD1Pass");
+  const f1 = document.getElementById("lockD1First");
   const p1 = document.getElementById("lockPass");
   const btn = document.getElementById("lockBtn");
   const fg = document.getElementById("lockForgot");
   const err = document.getElementById("lockErr");
   if(err) err.textContent = "";
   p2.style.display = "none"; d1.style.display = "none"; p1.style.display = "";
+  if(f1) f1.style.display = "none";
   p1.value = ""; p2.value = ""; d1.value = "";
   fg.style.display = "block";
   p1.placeholder = "口令";
@@ -5893,6 +5897,8 @@ function setLockMode(m){
     sub.textContent = "先设一个进入口令（4 位以上，存在本机）";
     p2.style.display = ""; btn.textContent = "设置并进入"; fg.style.display = "none";
     p1.placeholder = "设置口令";
+    // 本机还没存 D1 凭据（新设备 / 换了域名）→ 顺手要一次
+    if(f1 && !(localStorage.getItem(CLOUD_TOKEN_KEY) || "").trim()) f1.style.display = "";
   }else if(m === "reset"){
     sub.textContent = "输入 D1 密码验证身份，再重设口令";
     d1.style.display = ""; p1.style.display = "none"; btn.textContent = "验证并重设";
@@ -5964,6 +5970,27 @@ async function tryUnlock(){
   if(lockMode === "setup"){
     if(pass.length < 4){ err.textContent = "口令至少 4 位"; return; }
     if(pass !== (p2.value || "").trim()){ err.textContent = "两次输入不一致"; return; }
+    const f1 = document.getElementById("lockD1First");
+    const firstPass = (f1 && f1.style.display !== "none") ? (f1.value || "").trim() : "";
+    if(firstPass){
+      err.textContent = ""; btn.disabled = true; btn.textContent = "验证云端…";
+      try{
+        const r = await fetch(base, { headers: { "Authorization": "Basic " + b64utf8(user + ":" + firstPass) } });
+        if(r.status === 401){ err.textContent = "D1 密码不对"; return; }
+        if(!r.ok) throw new Error("HTTP " + r.status);
+        localStorage.setItem(CLOUD_URL_KEY, base);
+        localStorage.setItem("cloud_user", user);
+        localStorage.setItem(CLOUD_TOKEN_KEY, firstPass);
+        const cu = document.getElementById("cloudUser"); if(cu) cu.value = user;
+        const ct = document.getElementById("cloudToken"); if(ct) ct.value = firstPass;
+        if(typeof markCloudSaved === "function") markCloudSaved();
+      }catch(e){
+        err.textContent = "连不上云端：" + (e && e.message ? e.message : e); return;
+      }finally{
+        btn.disabled = false; btn.textContent = "设置并进入";
+      }
+    }
+
     const salt = randSalt();
     const hash = await pinHash(pass, salt);
     localStorage.setItem(PIN_KEY, JSON.stringify({ salt, hash }));
